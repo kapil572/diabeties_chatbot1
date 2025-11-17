@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diabetes Awareness Chatbot</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Configure Tailwind for custom health-focused colors and Inter font -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#10B981', // Emerald green for health/life
+                        'secondary-gray': '#F3F4F6',
+                        'chat-bubble': '#E0F2F1', // Light teal
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for chat window */
+        #chat-messages::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        #chat-messages::-webkit-scrollbar-thumb {
+            background-color: #A7F3D0; /* Light green */
+            border-radius: 4px;
+        }
+
+        #chat-messages {
+            scroll-behavior: smooth;
+        }
+
+        /* Loading Spinner Animation */
+        .spinner {
+            border-top-color: #10B981; /* Primary green */
+            -webkit-animation: spin 1s infinite linear;
+            animation: spin 1s infinite linear;
+        }
+
+        @-webkit-keyframes spin {
+            0% { -webkit-transform: rotate(0deg); }
+            100% { -webkit-transform: rotate(360deg); }
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center font-sans p-4">
+
+    <div class="w-full max-w-2xl bg-white rounded-xl shadow-2xl flex flex-col h-[90vh]">
+        
+        <!-- Header -->
+        <header class="bg-primary-blue p-4 rounded-t-xl shadow-md">
+            <h1 class="text-2xl font-bold text-white text-center">
+                ⚕️ Diabetes Awareness Chat
+            </h1>
+            <p class="text-sm text-white/90 text-center mt-1">Ask me anything about symptoms, types, and management!</p>
+        </header>
+
+        <!-- Chat Messages Display Area -->
+        <main id="chat-messages" class="flex-grow p-4 space-y-4 overflow-y-auto">
+            <!-- Initial Bot Message -->
+            <div class="flex justify-start">
+                <div class="bg-chat-bubble text-gray-800 p-3 rounded-t-xl rounded-br-xl max-w-[80%] shadow-sm text-sm">
+                    <p class="font-semibold text-primary-blue">Awareness Bot</p>
+                    <p>Hello! I'm here to provide general information and resources about diabetes awareness. Remember, I am an AI and **cannot** give medical advice. Always consult a doctor for diagnosis and treatment. What would you like to know?</p>
+                </div>
+            </div>
+            <!-- Messages will be injected here -->
+        </main>
+
+        <!-- Input Area -->
+        <div class="p-4 border-t border-gray-200">
+            <div class="flex space-x-3">
+                <input
+                    type="text"
+                    id="user-input"
+                    placeholder="Type your question here..."
+                    class="flex-grow p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-blue focus:border-primary-blue transition duration-150"
+                    onkeydown="if(event.key === 'Enter') sendMessage()"
+                />
+                <button
+                    id="send-button"
+                    onclick="sendMessage()"
+                    class="bg-primary-blue text-white p-3 rounded-lg shadow-lg hover:bg-opacity-90 transition duration-150 flex items-center justify-center disabled:opacity-50"
+                >
+                    <svg id="send-icon" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                    <!-- Loading Spinner (initially hidden) -->
+                    <div id="loading-spinner" class="hidden w-6 h-6 border-4 border-white border-solid rounded-full spinner"></div>
+                </button>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">I use the Gemini API to provide grounded, real-time information.</p>
+        </div>
+
+    </div>
+
+    <script>
+        // Constants for API access and configuration
+        // IMPORTANT: Paste your Gemini API key (e.g., AIzaSy...) inside the quotes below.
+        // You can get a key from Google AI Studio.
+        const apiKey = "AIzaSyDUKUa5B36tDVdS3DIOSxUHv-L8OKegmoE";
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        const chatMessages = document.getElementById('chat-messages');
+        const userInput = document.getElementById('user-input');
+        const sendButton = document.getElementById('send-button');
+        const sendIcon = document.getElementById('send-icon');
+        const loadingSpinner = document.getElementById('loading-spinner');
+
+        const SYSTEM_INSTRUCTION = "You are a helpful, accurate, and empathetic AI assistant for Diabetes Awareness. Provide clear, concise, and easy-to-understand information about diabetes types, symptoms, management, and prevention. Always remind the user that this information is for awareness only and they **must** consult a healthcare professional for diagnosis or treatment. Format your response using markdown for readability (e.g., bullet points, bolding).";
+
+        /**
+         * Adds a message to the chat interface.
+         * @param {string} text The content of the message.
+         * @param {string} sender 'user' or 'bot'.
+         * @param {Array<Object>} [sources=[]] Optional array of citation sources.
+         */
+        function addMessage(text, sender, sources = []) {
+            const messageContainer = document.createElement('div');
+            messageContainer.className = sender === 'user' ? 'flex justify-end' : 'flex justify-start';
+
+            const messageBubble = document.createElement('div');
+            messageBubble.className = `p-3 rounded-xl max-w-[80%] shadow-md text-sm transition duration-300 ${
+                sender === 'user'
+                    ? 'bg-primary-blue text-white rounded-tr-none'
+                    : 'bg-chat-bubble text-gray-800 rounded-tl-none'
+            }`;
+
+            // Add Sender Name for Bot
+            if (sender === 'bot') {
+                const botName = document.createElement('p');
+                botName.className = 'font-semibold text-primary-blue mb-1';
+                botName.textContent = 'Awareness Bot';
+                messageBubble.appendChild(botName);
+            }
+
+            // Simple markdown-to-html conversion for basic formatting
+            let formattedText = text
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>') // Bold
+                .replace(/\*(.*?)\*/g, '<em>$1</em>') // Italics
+                .replace(/^- (.*)/gm, '<li>$1</li>'); // Simple list items
+
+            if (formattedText.includes('<li>')) {
+                formattedText = '<ul>' + formattedText + '</ul>';
+            }
+
+            messageBubble.innerHTML += formattedText;
+
+            // Add Sources if available
+            if (sources.length > 0) {
+                const sourcesDiv = document.createElement('div');
+                sourcesDiv.className = 'mt-2 pt-2 border-t border-primary-blue/30 text-xs text-primary-blue/80';
+                const sourceList = sources.map((s, index) =>
+                    `<li>Source ${index + 1}: <a href="${s.uri}" target="_blank" class="underline hover:text-primary-blue font-medium">${s.title || s.uri.split('/')[2]}</a></li>`
+                ).join('');
+                sourcesDiv.innerHTML = `<p class="font-bold mb-1">Grounded Sources:</p><ul class="list-disc list-inside space-y-0.5">${sourceList}</ul>`;
+                messageBubble.appendChild(sourcesDiv);
+            }
+
+            messageContainer.appendChild(messageBubble);
+            chatMessages.appendChild(messageContainer);
+            
+            // Auto-scroll to the bottom
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        /**
+         * Toggles the loading state of the UI.
+         * @param {boolean} isLoading 
+         */
+        function toggleLoading(isLoading) {
+            userInput.disabled = isLoading;
+            sendButton.disabled = isLoading;
+            if (isLoading) {
+                sendIcon.classList.add('hidden');
+                loadingSpinner.classList.remove('hidden');
+            } else {
+                loadingSpinner.classList.add('hidden');
+                sendIcon.classList.remove('hidden');
+            }
+        }
+
+        /**
+         * Sends the user's message to the Gemini API.
+         */
+        async function sendMessage() {
+            const userQuery = userInput.value.trim();
+            if (!userQuery) return;
+
+            // 1. Display user message
+            addMessage(userQuery, 'user');
+            userInput.value = '';
+            toggleLoading(true);
+
+            const payload = {
+                contents: [{ parts: [{ text: userQuery }] }],
+                // Enable Google Search grounding
+                tools: [{ "google_search": {} }],
+                systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
+            };
+
+            const maxRetries = 3;
+            let response = null;
+            let botText = "I'm sorry, I couldn't get a response from the awareness system. Please try again.";
+
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    // Check if API key is provided before fetching
+                    if (!apiKey) {
+                        botText = "Error: API Key is missing. Please replace the empty string in the code with your Gemini API key.";
+                        break;
+                    }
+
+                    const fetchResponse = await fetch(API_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (fetchResponse.ok) {
+                        response = await fetchResponse.json();
+                        break; // Success, exit retry loop
+                    } else {
+                        // Log error but continue to retry
+                        console.error(`API Error (Attempt ${i + 1}):`, fetchResponse.status, fetchResponse.statusText);
+                    }
+                } catch (error) {
+                    // Log network error but continue to retry
+                    console.error(`Network Error (Attempt ${i + 1}):`, error);
+                }
+
+                if (i < maxRetries - 1) {
+                    const delay = Math.pow(2, i) * 1000; // Exponential backoff: 1s, 2s, 4s
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+            
+            toggleLoading(false);
+
+            let sources = [];
+
+            if (response) {
+                const candidate = response.candidates?.[0];
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    botText = candidate.content.parts[0].text;
+                    
+                    // Extract grounding sources
+                    const groundingMetadata = candidate.groundingMetadata;
+                    // FIX: Changed groundingAttributions to groundingMetadata.groundingAttributions
+                    if (groundingMetadata && groundingMetadata.groundingAttributions) {
+                        sources = groundingMetadata.groundingAttributions
+                            .map(attribution => ({
+                                uri: attribution.web?.uri,
+                                title: attribution.web?.title,
+                            }))
+                            .filter(source => source.uri); // Ensure sources are valid
+                    }
+                }
+            }
+
+            // 2. Display bot message with sources
+            addMessage(botText, 'bot', sources);
+        }
+
+        // Initialize with a few common questions in the placeholder for inspiration
+        userInput.placeholder = "E.g., What are the main types of diabetes? | What are the symptoms?";
+    </script>
+
+</body>
+</html>
